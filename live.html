@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quark-Gluon Plasma · the first microseconds</title>
+<meta name="description" content="Quarks and gluons cooling into protons, neutrons and mesons in the first 100 microseconds after the Big Bang.">
+<style>
+  :root { --bg: #08080b; --ink: #f1ede2; --ink-2: #8f8b80; --rule: #26262c; --warn: #ffb23b; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 400 12px/1.4 var(--mono); }
+  body { display: grid; grid-template-columns: 1fr 290px; height: 100vh; }
+  .stage { display: grid; place-items: center; overflow: hidden; padding: 16px; }
+  canvas { display: block; box-shadow: 0 0 0 1px var(--rule); }
+  aside { border-left: 1px solid var(--rule); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  h1 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .04em; }
+  h1 + p { margin: 2px 0 0; color: var(--ink-2); }
+  label { display: grid; gap: 4px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+  label output { color: var(--ink); float: right; text-transform: none; letter-spacing: 0; font-size: 12px; }
+  input[type=range] { width: 100%; accent-color: #ff3b3b; }
+  select, input[type=number] { background: transparent; color: var(--ink); border: 1px solid var(--rule); padding: 5px; font: inherit; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { flex: 1; background: transparent; color: var(--ink); border: 1px solid var(--ink-2); padding: 7px 8px; font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+  button:hover, button.on { background: var(--ink); color: var(--bg); }
+  button.big { padding: 14px; font-size: 12px; background: var(--ink); color: var(--bg); }
+  button.big:hover { background: #ff9a3c; border-color: #ff9a3c; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  .readout { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 10px 0; display: grid; gap: 5px; }
+  .readout div { display: flex; justify-content: space-between; gap: 12px; }
+  .readout b { font-weight: 500; text-align: right; }
+  .thermo { position: relative; height: 10px; margin: 4px 0; background: linear-gradient(90deg, #3b7bff, #8a6cff 30%, #ff3b3b); }
+  .thermo .band { position: absolute; top: -3px; bottom: -3px; border-left: 1px dashed var(--ink); border-right: 1px dashed var(--ink); }
+  .thermo .needle { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--ink); }
+  .warn { color: var(--warn); border: 1px solid var(--warn); padding: 6px 8px; display: none; }
+  .legend { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; color: var(--ink-2); font-size: 11px; }
+  .legend i { display: inline-block; width: 22px; height: 2px; vertical-align: middle; }
+  .hint { color: var(--ink-2); margin: 0; }
+  a { color: var(--ink-2); }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 60vh auto; } aside { border-left: 0; border-top: 1px solid var(--rule); } }
+</style>
+</head>
+<body>
+<div class="stage"><canvas id="c" aria-label="Quarks, antiquarks and gluons cooling into hadrons"></canvas></div>
+<aside>
+  <div><h1>QUARK-GLUON PLASMA</h1><p>Each click starts a new universe. The sliders pick which moment of it you see.</p></div>
+
+  <div class="row"><button id="generate" class="big">Generate new</button></div>
+  <p class="hint" id="progress" aria-live="polite"></p>
+  <div class="readout">
+    <div><span>Seed</span><b id="rSeed">–</b></div>
+    <div><span>Time after Big Bang</span><b id="rTime">–</b></div>
+    <div><span>Temperature</span><b id="rTemp">–</b></div>
+    <div class="thermo" title="The dashed lines mark the crossover band around 155 MeV"><span class="band" id="band"></span><span class="needle" id="needle"></span></div>
+    <div><span>State</span><b id="rState">–</b></div>
+    <div><span>Space stretched since 1 μs</span><b id="rScale">–</b></div>
+    <div><span>Free quarks</span><b id="rFree">–</b></div>
+    <div><span>Mesons (pairs)</span><b id="rMes">–</b></div>
+    <div><span>Baryons / antibaryons</span><b id="rBar">–</b></div>
+    <div><span>Gluons</span><b id="rGlu">–</b></div>
+  </div>
+  <div class="warn" id="warn"></div>
+
+  <div class="row seg" role="group" aria-label="Slider link">
+    <button id="dep" aria-pressed="true">Dependent</button><button id="ind" aria-pressed="false">Independent</button>
+  </div>
+  <p class="hint" id="modeHint"></p>
+
+  <label>Time <output id="oTime"></output><input id="time" type="range" min="0" max="2" step="0.001" aria-describedby="modeHint"></label>
+  <label>Temperature <output id="oTemp"></output><span id="tempRange" style="text-transform:none;letter-spacing:0"></span><input id="temp" type="range" min="50" max="600" step="1"></label>
+  <label>Crossover width <output id="oWidth"></output><input id="width" type="range" min="2" max="40" step="1" value="15"></label>
+
+  <label>Seed <input id="seed" type="number" min="1" max="99999" value="1"></label>
+  <label>PNG capture size
+    <select id="pngSize"><option value="screen">Screen</option><option value="2000" selected>2000 px tall</option><option value="print">Print: A2 at 300 PPI (4961 × 7016)</option></select>
+  </label>
+  <div class="row"><button id="savePng">Capture PNG</button><button id="saveSvg">SVG for a plotter</button></div>
+  <div><p class="hint" style="margin-bottom:4px">THIS SEED'S TRAITS</p><div class="readout" id="rTraits"></div></div>
+
+  <div class="legend">
+    <span><i style="background:#ff3b3b"></i><i style="background:#3bdc6b"></i><i style="background:#3b7bff"></i></span><span>quarks, colored by their charge: red, green or blue</span>
+    <span><i style="background:#3be4ff"></i><i style="background:#ff3bd8"></i><i style="background:#ffd23b"></i></span><span>antiquarks, in the opposite colors (anti-red is cyan, and so on)</span>
+    <span><i style="background:#f1ede2;opacity:.4"></i></span><span>gluons, which carry the force that holds quarks together</span>
+    <span><i style="background:linear-gradient(90deg,#c8d8ff,#fff1d6,#ff9a3c,#b52a14)"></i></span><span>the glow is heat: blue-white early on, orange near 155 MeV, then red</span>
+    <span><i style="background:#f1ede2"></i></span><span>bright strings pull bound quarks together, and flash when one snaps</span>
+    <span><i style="background:#f1ede2;opacity:.6"></i></span><span>small white shapes are mesons (pairs) and baryons (triplets). Their colors cancel out, so they're drawn white</span>
+  </div>
+</aside>
+<script type="module" src="live/live-v12.js"></script>
+</body>
+</html>
