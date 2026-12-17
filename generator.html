@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quark-Gluon Plasma · the first microseconds</title>
+<meta name="description" content="Quarks and gluons cooling into protons, neutrons and mesons in the first 100 microseconds after the Big Bang.">
+<style>
+  :root { --bg: #08080b; --ink: #f1ede2; --ink-2: #8f8b80; --rule: #26262c; --warn: #ffb23b; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 400 12px/1.4 var(--mono); }
+  body { display: grid; grid-template-columns: 1fr 290px; height: 100vh; }
+  .stage { display: grid; place-items: center; overflow: hidden; padding: 16px; }
+  canvas { display: block; box-shadow: 0 0 0 1px var(--rule); }
+  aside { border-left: 1px solid var(--rule); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  h1 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .04em; }
+  h1 + p { margin: 2px 0 0; color: var(--ink-2); }
+  label { display: grid; gap: 4px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+  label output { color: var(--ink); float: right; text-transform: none; letter-spacing: 0; font-size: 12px; }
+  input[type=range] { width: 100%; accent-color: #ff3b3b; }
+  select, input[type=number] { background: transparent; color: var(--ink); border: 1px solid var(--rule); padding: 5px; font: inherit; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { flex: 1; background: transparent; color: var(--ink); border: 1px solid var(--ink-2); padding: 7px 8px; font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+  button:hover, button.on { background: var(--ink); color: var(--bg); }
+  button.big { padding: 14px; font-size: 12px; background: var(--ink); color: var(--bg); }
+  button.big:hover { background: #ff9a3c; border-color: #ff9a3c; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  .readout { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 10px 0; display: grid; gap: 5px; }
+  .readout div { display: flex; justify-content: space-between; gap: 12px; }
+  .readout b { font-weight: 500; text-align: right; }
+  .thermo { position: relative; height: 10px; margin: 4px 0; background: linear-gradient(90deg, #3b7bff, #8a6cff 30%, #ff3b3b); }
+  .thermo .band { position: absolute; top: -3px; bottom: -3px; border-left: 1px dashed var(--ink); border-right: 1px dashed var(--ink); }
+  .thermo .needle { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--ink); }
+  .warn { color: var(--warn); border: 1px solid var(--warn); padding: 6px 8px; display: none; }
+  .legend { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; color: var(--ink-2); font-size: 11px; }
+  .legend i { display: inline-block; width: 22px; height: 2px; vertical-align: middle; }
+  .hint { color: var(--ink-2); margin: 0; }
+  a { color: var(--ink-2); }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 60vh auto; } aside { border-left: 0; border-top: 1px solid var(--rule); } }
+</style>
+</head>
+<body>
+<div class="stage"><canvas id="c" aria-label="Quarks, antiquarks and gluons cooling into hadrons"></canvas></div>
+<aside>
+  <div><h1>QUARK-GLUON PLASMA</h1><p>Each click starts a new universe. The sliders pick which moment of it you see.</p></div>
+
+  <div class="row"><button id="generate" class="big">Generate new</button></div>
+  <p class="hint" id="progress" aria-live="polite"></p>
+  <div class="readout">
+    <div><span>Seed</span><b id="rSeed">–</b></div>
+    <div><span>Time after Big Bang</span><b id="rTime">–</b></div>
+    <div><span>Temperature</span><b id="rTemp">–</b></div>
+    <div class="thermo" title="The dashed lines mark the crossover band around 155 MeV"><span class="band" id="band"></span><span class="needle" id="needle"></span></div>
+    <div><span>State</span><b id="rState">–</b></div>
+    <div><span>Space stretched since 1 μs</span><b id="rScale">–</b></div>
+    <div><span>Free quarks</span><b id="rFree">–</b></div>
+    <div><span>Mesons (pairs)</span><b id="rMes">–</b></div>
+    <div><span>Baryons / antibaryons</span><b id="rBar">–</b></div>
+    <div><span>Gluons</span><b id="rGlu">–</b></div>
+  </div>
+  <div class="warn" id="warn"></div>
+
+  <div class="row seg" role="group" aria-label="Slider link">
+    <button id="dep" aria-pressed="true">Dependent</button><button id="ind" aria-pressed="false">Independent</button>
+  </div>
+  <p class="hint" id="modeHint"></p>
+
+  <label>Time <output id="oTime"></output><input id="time" type="range" min="0" max="2" step="0.001" aria-describedby="modeHint"></label>
+  <label>Temperature <output id="oTemp"></output><span id="tempRange" style="text-transform:none;letter-spacing:0"></span><input id="temp" type="range" min="50" max="600" step="1"></label>
+  <label>Crossover width <output id="oWidth"></output><input id="width" type="range" min="2" max="40" step="1" value="15"></label>
+
+  <label>Seed <input id="seed" type="number" min="1" max="99999" value="1"></label>
+  <label>PNG capture size
+    <select id="pngSize"><option value="screen">Screen</option><option value="2000" selected>2000 px tall</option><option value="print">Print: A2 at 300 PPI (4961 × 7016)</option></select>
+  </label>
+  <div class="row"><button id="savePng">Capture PNG</button><button id="saveSvg">SVG for a plotter</button></div>
+  <div><p class="hint" style="margin-bottom:4px">THIS SEED'S TRAITS</p><div class="readout" id="rTraits"></div></div>
+
+  <div class="legend">
+    <span><i style="background:#ff3b3b"></i><i style="background:#3bdc6b"></i><i style="background:#3b7bff"></i></span><span>quarks, colored by their charge: red, green or blue</span>
+    <span><i style="background:#3be4ff"></i><i style="background:#ff3bd8"></i><i style="background:#ffd23b"></i></span><span>antiquarks, in the opposite colors (anti-red is cyan, and so on)</span>
+    <span><i style="background:#f1ede2;opacity:.4"></i></span><span>gluons, which carry the force that holds quarks together</span>
+    <span><i style="background:linear-gradient(90deg,#c8d8ff,#fff1d6,#ff9a3c,#b52a14)"></i></span><span>the glow is heat: blue-white early on, orange near 155 MeV, then red</span>
+    <span><i style="background:#f1ede2"></i></span><span>bright strings pull bound quarks together, and flash when one snaps</span>
+    <span><i style="background:#f1ede2;opacity:.6"></i></span><span>small white shapes are mesons (pairs) and baryons (triplets). Their colors cancel out, so they're drawn white</span>
+  </div>
+</aside>
+<script type="module">
+var M_pen = (function(){
+// Computationally Yours · the pen
+// A tiny drawing API in millimetres that produces SVG. It runs in the
+// browser (the press) and in Node (press/render.mjs), so the same seed
+// always gives the same drawing, on screen, in a download, or on a plotter.
+
+// ---------- chance ----------
+function hashSeed(seed) {
+  var s = String(seed), h = 1779033703 ^ s.length;
+  for (var i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  return h >>> 0;
+}
+
+// rng(seed) -> a random-number generator. Every random choice in your system
+// must come from this, never from Math.random(), or seeds stop working.
+function rng(seed) {
+  var a = hashSeed(seed);
+  function next() {
+    a = (a + 0x6d2b79f5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  return {
+    random: next,                                            // 0 <= x < 1
+    range: function (lo, hi) { return lo + (hi - lo) * next(); },
+    int: function (lo, hi) { return Math.floor(lo + (hi - lo + 1) * next()); },
+    pick: function (list) { return list[Math.floor(next() * list.length)]; },
+    chance: function (p) { return next() < p; },
+    gauss: function (mean, sd) {                             // bell curve
+      var u = 1 - next(), v = next();
+      return (mean || 0) + (sd || 1) * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+  };
+}
+
+// noise2D(seed) -> f(x, y) in 0..1, smooth: neighbouring points get similar values.
+function noise2D(seed) {
+  var r = rng("noise:" + seed), N = 256, g = [];
+  for (var i = 0; i < N * N; i++) g.push(r.random());
+  function v(x, y) { return g[((y % N + N) % N) * N + ((x % N + N) % N)]; }
+  function s(t) { return t * t * (3 - 2 * t); }
+  return function (x, y) {
+    var xi = Math.floor(x), yi = Math.floor(y), xf = s(x - xi), yf = s(y - yi);
+    var a = v(xi, yi), b = v(xi + 1, yi), c = v(xi, yi + 1), d = v(xi + 1, yi + 1);
+    return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf;
+  };
+}
+
+// ---------- drawing ----------
+function n(x) { return Math.round(x * 1000) / 1000; }
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+
+// createPen(width, height) in mm. Draw with it, then call toSVG().
+function createPen(width, height) {
+  var items = [], state = { stroke: "#111110", weight: 0.35, fill: "none", layer: "ink" };
+  function attrs() {
+    return 'stroke="' + esc(state.stroke) + '" stroke-width="' + n(state.weight) + '" fill="' + esc(state.fill) + '"';
+  }
+  function add(svg) { items.push({ layer: state.layer, svg: svg }); }
+  return {
+    width: width, height: height,
+    stroke: function (c) { state.stroke = c; return this; },     // line colour
+    weight: function (mm) { state.weight = mm; return this; },   // line width in mm (pen size)
+    fill: function (c) { state.fill = c || "none"; return this; },// plotters ignore fills
+    layer: function (name) { state.layer = name; return this; }, // one layer per pen
+    line: function (x1, y1, x2, y2) { add('<line x1="' + n(x1) + '" y1="' + n(y1) + '" x2="' + n(x2) + '" y2="' + n(y2) + '" ' + attrs() + "/>"); return this; },
+    polyline: function (pts, closed) {
+      if (!pts || pts.length < 2) return this;
+      var d = pts.map(function (p) { return n(p[0]) + "," + n(p[1]); }).join(" ");
+      add("<" + (closed ? "polygon" : "polyline") + ' points="' + d + '" ' + attrs() + "/>"); return this;
+    },
+    circle: function (x, y, r) { add('<circle cx="' + n(x) + '" cy="' + n(y) + '" r="' + n(r) + '" ' + attrs() + "/>"); return this; },
+    rect: function (x, y, w, h) { add('<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" ' + attrs() + "/>"); return this; },
+    path: function (d) { add('<path d="' + esc(d) + '" ' + attrs() + "/>"); return this; },
+    count: function () { return items.length; },
+    toSVG: function (opts) {
+      opts = opts || {};
+      var layers = [], by = {};
+      items.forEach(function (it) { if (!by[it.layer]) { by[it.layer] = []; layers.push(it.layer); } by[it.layer].push(it.svg); });
+      var body = layers.map(function (l) { return '<g id="' + esc(l) + '" inkscape:groupmode="layer" inkscape:label="' + esc(l) + '">' + by[l].join("") + "</g>"; }).join("\n");
+      var bg = opts.background ? '<rect width="100%" height="100%" fill="' + esc(opts.background) + '"/>' : "";
+      var meta = opts.title ? "<title>" + esc(opts.title) + "</title>" : "";
+      return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="' + n(width) + 'mm" height="' + n(height) + 'mm" viewBox="0 0 ' + n(width) + " " + n(height) + '" stroke-linecap="round" stroke-linejoin="round">' + meta + bg + "\n" + body + "\n</svg>";
+    }
+  };
+}
+
+return {rng, noise2D, createPen};
+})();
+var M_sys = (function(){
+// QUARK-GLUON PLASMA · the rules the sheets obey.
+//
+// One seeded run of particles cools from hot to cold. A sheet is a stop
+// along that run. Hot: each particle steers with its neighbours, so the
+// trails flow like waves. Cold: particles bind into pairs and triplets.
+// Everything random comes from `chance`, so a seed always gives the same sheet.
+
+function createSim(p, chance, page) {
+  var L = page.margin, R = page.width - page.margin;
+  var T = page.margin, B = page.height - page.margin - 14; // strip at the bottom for the signature
+  var W = R - L, H = B - T;
+
+  // ---- When does this sheet stop, and how hot is it? ----
+  // Linked: temperature falls with the step count (the cooling schedule).
+  // Independent: temperature and step count are set separately.
+  var linked = p.mode !== "independent";
+  function tempAt(t) { return linked ? Math.max(0, 1 - t / p.steps) : p.temperature; }
+
+  // How "bound" the plasma is at a temperature: 0 = free flow, 1 = fully bound.
+  // Crossover width blends the two smoothly around the threshold.
+  function boundness(temp) {
+    var w = Math.max(p.crossover, 0.001), x = (temp - (p.threshold - w)) / (2 * w);
+    x = Math.min(1, Math.max(0, x));
+    return 1 - x * x * (3 - 2 * x);
+  }
+
+  // Distances wrap around the page edges, so the flow has no walls.
+  function wrap(d, size) { return d > size / 2 ? d - size : d < -size / 2 ? d + size : d; }
+
+  // ---- The particles ----
+  // Each carries a colour label (0, 1, 2) and a sign (+1 colour, -1 anticolour).
+  // Labels are dealt evenly so every particle can, in principle, find a partner.
+  var parts = [];
+  function make(x, y, vx, vy, c, s, spawned) {
+    var q = { x: x, y: y, vx: vx, vy: vy, c: c, s: s, partner: -1, tri: null, spawned: spawned, hx: [x], hy: [y] };
+    parts.push(q); return q;
+  }
+  for (var i = 0; i < p.particles; i++) {
+    if (p.pat) { // a pattern (generator only) sets where particles start and how they first move
+      var st = patternStart(p.pat, chance, L, T, W, H), f0 = flowAt(p.pat, st[0], st[1], chance);
+      var a0 = Math.atan2(f0[1], f0[0]) + chance.gauss(0, (1 - p.coherence) * Math.PI);
+      make(st[0], st[1], Math.cos(a0) * p.speed, Math.sin(a0) * p.speed, i % 3, (Math.floor(i / 3) % 2) ? -1 : 1, false);
+      continue;
+    }
+    var x = L + chance.random() * W, y = T + chance.random() * H;
+    // Starting velocity follows a smooth field (the waves), loosened by coherence.
+    var a = chance.noise(x * p.waveScale / 100, y * p.waveScale / 100) * Math.PI * 4;
+    a += chance.gauss(0, (1 - p.coherence) * Math.PI);
+    make(x, y, Math.cos(a) * p.speed, Math.sin(a) * p.speed, i % 3, (Math.floor(i / 3) % 2) ? -1 : 1, false);
+  }
+
+  var rest = p.radius * 0.45;           // natural length of a bond
+  var cap = p.particles * 2;            // safety limit on spawned particles
+  var cell = p.radius, cols = Math.max(1, Math.floor(W / cell)), rows = Math.max(1, Math.floor(H / cell));
+
+  // One step of the rules. The sheets run it many times; the live page runs it once per frame.
+  var sim = { parts: parts, t: 0, linked: linked, tempAt: tempAt, boundness: boundness, wrap: wrap, L: L, T: T, W: W, H: H, keep: Infinity };
+  sim.step = function () {
+    var t = sim.t;
+    var temp = tempAt(t), b = boundness(temp);
+    var target = p.speed * (0.15 + 0.85 * temp);
+
+    // A grid of cells so each particle only checks nearby particles.
+    var grid = {};
+    parts.forEach(function (q, k) {
+      var gx = Math.floor((q.x - L) / W * cols) % cols, gy = Math.floor((q.y - T) / H * rows) % rows;
+      (grid[gx + "," + gy] = grid[gx + "," + gy] || []).push(k);
+    });
+    function near(q, reach) {
+      var out = [], gx = Math.floor((q.x - L) / W * cols), gy = Math.floor((q.y - T) / H * rows), n = Math.ceil(reach / cell);
+      for (var ox = -n; ox <= n; ox++) for (var oy = -n; oy <= n; oy++) {
+        var key = (((gx + ox) % cols) + cols) % cols + "," + (((gy + oy) % rows) + rows) % rows;
+        (grid[key] || []).forEach(function (k) { out.push(k); });
+      }
+      return out;
+    }
+    function gap(q, o) { return [wrap(o.x - q.x, W), wrap(o.y - q.y, H)]; }
+    var dotMin = 0.6 * (1 - b) - 0.2; // cooperation first: only particles moving together may bind, until it is cold
+
+    var nv = parts.map(function (q) {
+      var vx = q.vx, vy = q.vy;
+
+      // RULE 1 (hot): velocity follows the average of the neighbours, plus noise.
+      var sx = 0, sy = 0, cnt = 0;
+      near(q, p.radius).forEach(function (k) {
+        var o = parts[k], d = gap(q, o);
+        if (d[0] * d[0] + d[1] * d[1] < p.radius * p.radius) { sx += o.vx; sy += o.vy; cnt++; }
+      });
+      if (cnt) { vx += (1 - b) * 0.5 * (sx / cnt - vx); vy += (1 - b) * 0.5 * (sy / cnt - vy); }
+
+      // RULE 1b: particles keep a little room around them, so the plasma fills
+      // the page instead of collapsing into a few dense flocks.
+      near(q, p.radius).forEach(function (k) {
+        var o = parts[k]; if (o === q) return;
+        var d = gap(q, o), dd = d[0] * d[0] + d[1] * d[1], room = p.radius * 0.5;
+        if (dd > 0 && dd < room * room) { var push = p.spread * p.speed * (1 - Math.sqrt(dd) / room) / Math.sqrt(dd); vx -= push * d[0]; vy -= push * d[1]; }
+      });
+      vx += chance.gauss(0, p.noise * temp * p.speed * 0.25);
+      vy += chance.gauss(0, p.noise * temp * p.speed * 0.25);
+
+      // RULE 2 (cold): bonds pull partners to their rest length and make them move together.
+      var mates = q.partner >= 0 ? [q.partner] : q.tri ? q.tri.filter(function (k) { return parts[k] !== q; }) : [];
+      mates.forEach(function (k) {
+        var o = parts[k], d = gap(q, o), len = Math.hypot(d[0], d[1]) || 1, pull = 0.08 * (len - rest) / len;
+        vx += pull * d[0] + 0.2 * b * (o.vx - vx); vy += pull * d[1] + 0.2 * b * (o.vy - vy);
+      });
+
+      // RULE 3 (cold): a free particle steers toward the nearest free partner it can pair with.
+      if (!mates.length && b > 0) {
+        var best = null, bd = Infinity;
+        near(q, p.radius * (4 + 12 * b)).forEach(function (k) { // the colder it is, the further it looks
+          var o = parts[k];
+          if (o === q || o.partner >= 0 || o.tri || o.c !== q.c || o.s === q.s) return;
+          var d = gap(q, o), dd = Math.hypot(d[0], d[1]);
+          if (dd < bd) { bd = dd; best = d; }
+        });
+        if (best) { vx += 0.25 * b * target * best[0] / bd; vy += 0.25 * b * target * best[1] / bd; }
+      }
+
+      // RULE 7 (generator only): a steady current in the shape of the seed's pattern.
+      // It is strongest while hot and fades as the plasma binds. Off for the sheets.
+      if (p.pat && p.flow) {
+        var fl = flowAt(p.pat, q.x, q.y, chance), pull7 = p.flow * (1 - 0.8 * b);
+        vx += pull7 * (fl[0] * target - vx); vy += pull7 * (fl[1] * target - vy);
+      }
+
+      // Hot particles keep moving; bound ones settle as it cools.
+      // A free particle in the cold keeps searching: it doesn't slow down until it has a partner.
+      var seek = Math.max(target, b * p.speed * 0.6);
+      var sp = Math.hypot(vx, vy) || 1, want = mates.length ? sp * 0.92 : sp + (seek - sp) * 0.2;
+      return [vx / sp * want, vy / sp * want];
+    });
+
+    parts.forEach(function (q, k) {
+      q.vx = nv[k][0]; q.vy = nv[k][1];
+      q.x = L + ((q.x - L + q.vx) % W + W) % W; q.y = T + ((q.y - T + q.vy) % H + H) % H;
+      q.hx.push(q.x); q.hy.push(q.y);
+    });
+
+    sim.t++;
+    // The live page keeps only recent history, so memory doesn't grow forever.
+    if (sim.keep < Infinity) parts.forEach(function (q) { if (q.hx.length > sim.keep) { q.hx.splice(0, q.hx.length - sim.keep); q.hy.splice(0, q.hy.length - sim.keep); } });
+    // RULE 6 (optional, live v2 only): when it is hot again, bound groups melt
+    // back into free quarks. Off for the sheets (p.melt is not set there).
+    if (p.melt && b < 0.9) parts.forEach(function (q, k) {
+      if (q.partner >= 0 && q.partner > k && chance.random() < p.melt * (1 - b)) { parts[q.partner].partner = -1; q.partner = -1; }
+      else if (q.tri && q.tri[0] === k && chance.random() < p.melt * (1 - b)) { var g3 = q.tri; g3.forEach(function (k) { parts[k].tri = null; }); }
+    });
+
+    if (b <= 0.01) return;
+
+    // RULE 4: binding. Three different colours with the same sign make a triplet;
+    // a colour and its anticolour make a pair. Only aligned neighbours bind.
+    function aligned(q, o) { var d = (q.vx * o.vx + q.vy * o.vy) / ((Math.hypot(q.vx, q.vy) * Math.hypot(o.vx, o.vy)) || 1); return d > dotMin; }
+    function free(q) { return q.partner < 0 && !q.tri; }
+    parts.forEach(function (q, k) {
+      if (!free(q)) return;
+      var close = near(q, rest * 3).filter(function (j) {
+        var o = parts[j], d = gap(q, o);
+        return j !== k && free(o) && Math.hypot(d[0], d[1]) < rest * 3 && aligned(q, o);
+      });
+      // try a triplet first
+      if (chance.random() < b * 0.35) {
+        var two = close.filter(function (j) { return parts[j].s === q.s && parts[j].c !== q.c; });
+        for (var u = 0; u < two.length; u++) for (var v = u + 1; v < two.length; v++) {
+          var A = parts[two[u]], C = parts[two[v]];
+          if (A.c !== C.c && free(A) && free(C)) { var tri = [k, two[u], two[v]]; q.tri = A.tri = C.tri = tri; return; }
+        }
+      }
+      // otherwise a pair
+      for (var z = 0; z < close.length; z++) {
+        var o = parts[close[z]];
+        if (o.c === q.c && o.s !== q.s && chance.random() < b) { q.partner = close[z]; o.partner = k; return; }
+      }
+    });
+
+    // RULE 5: a pair stretched past its limit breaks, and the break makes two new
+    // particles. Each new particle pairs with one end of the broken bond.
+    var n0 = parts.length;
+    for (var k2 = 0; k2 < n0; k2++) {
+      var q = parts[k2];
+      if (q.partner <= k2) continue;
+      var o = parts[q.partner], d = gap(q, o), len = Math.hypot(d[0], d[1]);
+      if (len <= p.bondLimit || parts.length >= cap) continue;
+      var mvx = (q.vx + o.vx) / 2, mvy = (q.vy + o.vy) / 2, j2 = q.partner;
+      var n1 = make(q.x + d[0] * 0.3, q.y + d[1] * 0.3, mvx, mvy, q.c, -q.s, true);
+      var n2 = make(q.x + d[0] * 0.7, q.y + d[1] * 0.7, mvx, mvy, o.c, -o.s, true);
+      q.partner = parts.length - 2; n1.partner = k2;
+      o.partner = parts.length - 1; n2.partner = j2;
+    }
+  };
+  return sim;
+}
+
+// PATTERNS (generator only). Each seed picks one: the shape of the plasma's first
+// motion and of the current that keeps it going. cx, cy: centre in mm; rot: angle;
+// k: scale; spin: +1 or -1.
+var PATTERNS = ["waves", "vortex", "twin vortices", "burst", "collision", "shear bands", "convection cells", "turbulence", "spiral", "ring"];
+function flowAt(pt, x, y, chance) {
+  var dx = x - pt.cx, dy = y - pt.cy, r = Math.hypot(dx, dy) || 1, c = Math.cos(pt.rot), s = Math.sin(pt.rot);
+  var u = dx * c + dy * s, v = -dx * s + dy * c;                 // position in the pattern's own frame
+  var back = function (fu, fv) { return [fu * c - fv * s, fu * s + fv * c]; };
+  var unit = function (f) { var m = Math.hypot(f[0], f[1]) || 1; return [f[0] / m, f[1] / m]; };
+  switch (pt.kind) {
+    case "vortex": return [-dy / r * pt.spin, dx / r * pt.spin];
+    case "twin vortices": {
+      var d = 60 * pt.k, ax = c * d, ay = s * d, e1x = x - (pt.cx + ax), e1y = y - (pt.cy + ay), e2x = x - (pt.cx - ax), e2y = y - (pt.cy - ay);
+      var r1 = Math.hypot(e1x, e1y) + 15, r2 = Math.hypot(e2x, e2y) + 15;
+      return unit([-e1y / (r1 * r1) * pt.spin + e2y / (r2 * r2) * pt.spin, e1x / (r1 * r1) * pt.spin - e2x / (r2 * r2) * pt.spin]);
+    }
+    case "burst": { var fall = Math.max(0, 1 - r / (pt.reach || 150)); return [dx / r * fall, dy / r * fall]; } // the blast slows into a shell
+    case "spiral": { var t = (0.9 + 0.67 * Math.min(1, r / (pt.reach || 150))) * pt.spin; return [(dx * Math.cos(t) - dy * Math.sin(t)) / r, (dx * Math.sin(t) + dy * Math.cos(t)) / r]; } // opens into a plain vortex further out
+    case "collision": { var near = Math.min(1, Math.abs(u) / 25); return unit(back(-Math.sign(u || 1) * near, (Math.sign(v || 1) * (1 - near) * 1.4) + Math.sin(v / (25 * pt.k)) * 0.3 * near)); } // streams meet and splash sideways
+    case "shear bands": { var band = Math.floor(v / (35 * pt.k)); return unit(back(band % 2 ? 1 : -1, 0.25 * Math.sin(u / (40 * pt.k)))); }
+    case "convection cells": { var w = Math.PI / (50 * pt.k); return unit(back(Math.sin(u * w) * Math.cos(v * w), -Math.cos(u * w) * Math.sin(v * w))); }
+    case "turbulence": {
+      var n = chance.noise(x * pt.k / 60, y * pt.k / 60) * 2 + chance.noise(x * pt.k / 18 + 40, y * pt.k / 18) + chance.noise(x * pt.k / 6 + 90, y * pt.k / 6) * 0.5;
+      return [Math.cos(n * Math.PI * 4), Math.sin(n * Math.PI * 4)];
+    }
+    case "ring": return [-dy / r * pt.spin, dx / r * pt.spin];
+    default: { var a = chance.noise(x * pt.k / 100, y * pt.k / 100) * Math.PI * 4; return [Math.cos(a), Math.sin(a)]; } // waves
+  }
+}
+function patternStart(pt, chance, L, T, W, H) {
+  var m = Math.min(W, H), x, y;
+  var wrap = function (v, lo, size) { return lo + (((v - lo) % size) + size) % size; };
+  if (pt.kind === "burst" || pt.kind === "spiral") { x = pt.cx + chance.gauss(0, m * 0.14); y = pt.cy + chance.gauss(0, m * 0.14); }
+  else if (pt.kind === "collision") {
+    var side = chance.random() < 0.5 ? -1 : 1, off = side * m * 0.32;
+    x = pt.cx + Math.cos(pt.rot) * off + chance.gauss(0, m * 0.1); y = pt.cy + Math.sin(pt.rot) * off + chance.gauss(0, m * 0.1);
+  } else if (pt.kind === "ring") { var ang = chance.random() * Math.PI * 2, rr = m * (0.3 + chance.gauss(0, 0.04)); x = pt.cx + Math.cos(ang) * rr; y = pt.cy + Math.sin(ang) * rr; }
+  else { x = L + chance.random() * W; y = T + chance.random() * H; }
+  return [wrap(x, L, W), wrap(y, T, H)];
+}
+
+// GLUONS (live v2 only): the carriers of the colour force. Their number grows
+// steeply with temperature (about T cubed) and they vanish as quarks are
+// confined. They fly straight and fast, turning a little at random.
+function createGluons(chance, page) {
+  var L = page.margin, T = page.margin, W = page.width - 2 * page.margin, H = page.height - 2 * page.margin - 14;
+  var g = { list: [], keep: 8 };
+  g.step = function (heat, bound, max, speed) { // heat: T / (2 Tc), 0..1; bound: 0..1
+    var want = Math.round(max * Math.min(1, heat * heat * heat * 8) * (1 - bound));
+    while (g.list.length < want) { var x = L + chance.random() * W, y = T + chance.random() * H; g.list.push({ x: x, y: y, a: chance.random() * Math.PI * 2, hx: [x], hy: [y] }); }
+    while (g.list.length > want) g.list.splice(chance.int(0, g.list.length - 1), 1);
+    g.list.forEach(function (o) {
+      o.a += chance.gauss(0, 0.35);
+      o.x = L + ((o.x - L + Math.cos(o.a) * speed) % W + W) % W; o.y = T + ((o.y - T + Math.sin(o.a) * speed) % H + H) % H;
+      o.hx.push(o.x); o.hy.push(o.y); if (o.hx.length > g.keep) { o.hx.shift(); o.hy.shift(); }
+    });
+  };
+  return g;
+}
+
+// A sheet: run the rules from step 0 to this sheet's stop, then draw.
+function draw(pen, p, chance, page) {
+  var sim = createSim(p, chance, page);
+  var stopAt = sim.linked ? Math.round(p.steps * p.sheet / 12) : p.stepAt;
+  while (sim.t < stopAt) sim.step();
+  var label = (sim.linked ? "LINKED SHEET " + p.sheet : "INDEPENDENT") +
+    "  TEMP " + sim.tempAt(stopAt).toFixed(2) + "  SEED " + chance.seed + "  STEP " + stopAt;
+  drawState(pen, p, sim, page, label);
+}
+
+// Draw the particles as they are right now. Used by the sheets and by the live page's "save".
+function drawState(pen, p, sim, page, label) {
+  var parts = sim.parts, W = sim.W, H = sim.H, L = sim.L, wrap = sim.wrap, stopAt = sim.t;
+  var tempAt = sim.tempAt, boundness = sim.boundness;
+  var colors = [p.colorA, p.colorB, p.colorC];
+  // ---- Drawing: only the rules draw ----
+  var bEnd = boundness(tempAt(stopAt));
+  var tail = Math.round(p.trail * (1 - bEnd)) + p.boundTrail;
+
+  // Trails: long and flowing when hot, short when bound. Split where they wrap.
+  parts.forEach(function (q) {
+    pen.layer("label-" + (q.c + 1)).stroke(colors[q.c]).weight(q.spawned ? p.spawnPen : p.pen);
+    var from = Math.max(0, q.hx.length - tail), line = [];
+    for (var h = from; h < q.hx.length; h++) {
+      if (line.length && (Math.abs(q.hx[h] - line[line.length - 1][0]) > W / 2 || Math.abs(q.hy[h] - line[line.length - 1][1]) > H / 2)) { pen.polyline(line); line = []; }
+      line.push([q.hx[h], q.hy[h]]);
+    }
+    pen.polyline(line);
+  });
+
+  // Bonds: pairs in their label colour, triplets as triangles in neutral ink ("white").
+  var drawn = {};
+  parts.forEach(function (q, k) {
+    if (q.partner > k) {
+      var o = parts[q.partner], d = gap2(q, o);
+      pen.layer("label-" + (q.c + 1)).stroke(colors[q.c]).weight(q.spawned || o.spawned ? p.spawnPen : p.pen * 2);
+      pen.line(q.x, q.y, q.x + d[0], q.y + d[1]);
+    }
+    if (q.tri && !drawn[q.tri.join()]) {
+      drawn[q.tri.join()] = true;
+      var a0 = parts[q.tri[0]], a1 = parts[q.tri[1]], a2 = parts[q.tri[2]], g1 = gap2(a0, a1), g2 = gap2(a0, a2);
+      pen.layer("triplets").stroke(p.ink).weight(p.pen * 2);
+      pen.polyline([[a0.x, a0.y], [a0.x + g1[0], a0.y + g1[1]], [a0.x + g2[0], a0.y + g2[1]]], true);
+    }
+  });
+  function gap2(q, o) { return [wrap(o.x - q.x, W), wrap(o.y - q.y, H)]; }
+
+  // Signature: every sheet prints its mode, temperature, seed and step count.
+  pen.layer("signature").stroke(p.ink).weight(0.25);
+  write(pen, label, L, page.height - page.margin - 5, 1.1);
+}
+
+// A tiny stroke font (a 2 x 4 grid per letter) so the signature is drawn, not typed.
+var GLYPHS = {
+  "0": [[[0,0],[2,0],[2,4],[0,4],[0,0]]], "1": [[[1,0],[1,4]]], "2": [[[0,0],[2,0],[2,2],[0,2],[0,4],[2,4]]],
+  "3": [[[0,0],[2,0],[2,4],[0,4]],[[0,2],[2,2]]], "4": [[[0,0],[0,2],[2,2]],[[2,0],[2,4]]],
+  "5": [[[2,0],[0,0],[0,2],[2,2],[2,4],[0,4]]], "6": [[[2,0],[0,0],[0,4],[2,4],[2,2],[0,2]]],
+  "7": [[[0,0],[2,0],[2,4]]], "8": [[[0,0],[2,0],[2,4],[0,4],[0,0]],[[0,2],[2,2]]], "9": [[[2,2],[0,2],[0,0],[2,0],[2,4],[0,4]]],
+  ".": [[[0.9,4],[1.1,4]]], "T": [[[0,0],[2,0]],[[1,0],[1,4]]], "E": [[[2,0],[0,0],[0,4],[2,4]],[[0,2],[1.5,2]]],
+  "M": [[[0,4],[0,0],[1,2],[2,0],[2,4]]], "P": [[[0,4],[0,0],[2,0],[2,2],[0,2]]], "S": [[[2,0],[0,0],[0,2],[2,2],[2,4],[0,4]]],
+  "D": [[[0,0],[0,4],[1.2,4],[2,3],[2,1],[1.2,0],[0,0]]], "L": [[[0,0],[0,4],[2,4]]], "I": [[[1,0],[1,4]]],
+  "N": [[[0,4],[0,0],[2,4],[2,0]]], "V": [[[0,0],[1,4],[2,0]]], "U": [[[0,0],[0,4],[2,4],[2,0]]], "K": [[[0,0],[0,4]],[[2,0],[0,2],[2,4]]], "H": [[[0,0],[0,4]],[[2,0],[2,4]],[[0,2],[2,2]]]
+};
+function write(pen, text, x, y, s) {
+  String(text).toUpperCase().split("").forEach(function (ch, i) {
+    (GLYPHS[ch] || []).forEach(function (stroke) {
+      pen.polyline(stroke.map(function (pt) { return [x + (i * 3 + pt[0]) * s, y + pt[1] * s]; }));
+    });
+  });
+}
+
+return {createSim, PATTERNS, flowAt, createGluons, draw, drawState, write};
+})();
+var M_core = (function(){
+var {createPen, rng, noise2D} = M_pen;
+var {draw} = M_sys;
+// The press's engine: turns config + parameter values + a seed into SVG.
+// Shared by the web press (press.js) and the batch renderer (render.mjs).
+
+function defaults(config) {
+  var v = {};
+  (config.params || []).forEach(function (p) { v[p.key] = p.value; });
+  return v;
+}
+
+function page(config) {
+  var pp = config.paper || {};
+  return { width: pp.width || 420, height: pp.height || 594, margin: pp.margin == null ? 15 : pp.margin };
+}
+
+function render(config, values, seed) {
+  var pg = page(config), pen = createPen(pg.width, pg.height);
+  var r = rng(seed), nz = noise2D(seed);
+  var chance = Object.assign({}, r, { noise: nz, seed: seed });
+  draw(pen, Object.assign({}, values), chance, pg);
+  var title = (config.identity ? config.identity + " · " : "") + (config.title || "") + " · seed " + seed;
+  return {
+    svg: pen.toSVG({ background: config.background, title: title }),
+    plotSVG: pen.toSVG({ title: title }), // no background: what the plotter draws
+    count: pen.count(),
+    page: pg
+  };
+}
+
+// 007_seed-41822_rows-48_scale-1.6
+function fileName(config, values, seed, index) {
+  var keys = (config.params || []).filter(function (p) { return p.type === "range" || p.type === "number"; }).slice(0, 2);
+  var parts = [String(index == null ? 1 : index).padStart(3, "0"), "seed-" + seed];
+  keys.forEach(function (p) { parts.push(p.key + "-" + values[p.key]); });
+  return parts.join("_").replace(/[^a-zA-Z0-9_.-]/g, "");
+}
+
+return {defaults, page, render, fileName};
+})();
+var {createSim, createGluons, write, PATTERNS} = M_sys;
+var {rng, noise2D, createPen} = M_pen;
+var {defaults, page: pageOf} = M_core;
+// The generator. Each click makes a new artwork from a new seed, and each seed picks
+// its own pattern of motion (vortex, burst, collision and others) from src/system.js. The time and
+// temperature sliders choose which moment of that seed's universe is drawn, and
+// the picture redraws while a slider is dragged. Rules: src/system.js.
+
+var $ = function (id) { return document.getElementById(id); };
+var config = {"title": "Cooling sheets", "identity": "Quark-Gluon Plasma", "paper": {"name": "A2", "width": 420, "height": 594, "margin": 20}, "background": "#f7f4ea", "seed": 1, "params": [{"key": "mode", "label": "Mode", "type": "select", "options": ["linked", "independent"], "value": "linked", "reason": ""}, {"key": "sheet", "label": "Sheet (linked, 1-12)", "type": "range", "min": 1, "max": 12, "step": 1, "value": 6, "reason": ""}, {"key": "steps", "label": "Cooling steps (total)", "type": "range", "min": 100, "max": 1200, "step": 10, "value": 600, "reason": ""}, {"key": "temperature", "label": "Temperature (independent)", "type": "range", "min": 0, "max": 1, "step": 0.01, "value": 0.5, "reason": ""}, {"key": "stepAt", "label": "Step count (independent)", "type": "range", "min": 0, "max": 1200, "step": 10, "value": 300, "reason": ""}, {"key": "threshold", "label": "Threshold", "type": "range", "min": 0.1, "max": 0.9, "step": 0.01, "value": 0.5, "reason": ""}, {"key": "crossover", "label": "Crossover width", "type": "range", "min": 0, "max": 0.5, "step": 0.01, "value": 0.2, "reason": ""}, {"key": "particles", "label": "Particles", "type": "range", "min": 100, "max": 1500, "step": 10, "value": 700, "reason": ""}, {"key": "radius", "label": "Neighbor radius (mm)", "type": "range", "min": 6, "max": 40, "step": 1, "value": 16, "reason": ""}, {"key": "noise", "label": "Noise", "type": "range", "min": 0, "max": 1.5, "step": 0.01, "value": 0.35, "reason": ""}, {"key": "speed", "label": "Speed (mm per step)", "type": "range", "min": 0.3, "max": 3, "step": 0.05, "value": 1.2, "reason": ""}, {"key": "spread", "label": "Spread", "type": "range", "min": 0, "max": 1, "step": 0.01, "value": 0.8, "reason": ""}, {"key": "coherence", "label": "Initial coherence", "type": "range", "min": 0, "max": 1, "step": 0.01, "value": 0.9, "reason": ""}, {"key": "waveScale", "label": "Wave scale", "type": "range", "min": 0.2, "max": 5, "step": 0.1, "value": 1.2, "reason": ""}, {"key": "bondLimit", "label": "Bond limit (mm)", "type": "range", "min": 8, "max": 60, "step": 1, "value": 12, "reason": ""}, {"key": "trail", "label": "Trail length (steps)", "type": "range", "min": 2, "max": 200, "step": 1, "value": 120, "reason": ""}, {"key": "boundTrail", "label": "Bound trail (steps)", "type": "range", "min": 2, "max": 60, "step": 1, "value": 24, "reason": ""}, {"key": "pen", "label": "Pen (mm)", "type": "range", "min": 0.1, "max": 1.2, "step": 0.05, "value": 0.25, "reason": ""}, {"key": "spawnPen", "label": "Spawned pen (mm)", "type": "range", "min": 0.1, "max": 1.5, "step": 0.05, "value": 0.6, "reason": ""}, {"key": "colorA", "label": "Label colour 1", "type": "color", "value": "#d9471f", "reason": ""}, {"key": "colorB", "label": "Label colour 2", "type": "color", "value": "#1f6fb2", "reason": ""}, {"key": "colorC", "label": "Label colour 3", "type": "color", "value": "#c9962b", "reason": ""}, {"key": "ink", "label": "Neutral ink (triplets, signature)", "type": "color", "value": "#111110", "reason": ""}]};
+var pg = pageOf(config);
+
+// ---- the physics the clock follows ----
+var TC = 155;
+function tempFromTime(us) { return 100 * Math.sqrt(73 / us); }
+function timeFromTemp(mev) { return 73 * Math.pow(100 / mev, 2); }
+var T_MIN = 1, T_MAX = 100;
+
+// ---- colors ----
+var QUARK = ["#ff3b3b", "#3bdc6b", "#3b7bff"], ANTI = ["#3be4ff", "#ff3bd8", "#ffd23b"], WHITE = "#f1ede2";
+// The glow's color follows temperature, like anything hot: blue-white, white, orange, red, dark.
+var HEAT = [[50, [70, 10, 6]], [100, [181, 42, 20]], [155, [255, 154, 60]], [250, [255, 241, 214]], [420, [200, 216, 255]], [600, [160, 186, 255]]];
+function heatColor(mev) {
+  for (var i = 1; i < HEAT.length; i++) if (mev <= HEAT[i][0] || i === HEAT.length - 1) {
+    var a = HEAT[i - 1], b = HEAT[i], f = Math.min(1, Math.max(0, (mev - a[0]) / (b[0] - a[0])));
+    return a[1].map(function (v, k) { return Math.round(v + (b[1][k] - v) * f); });
+  }
+}
+var rgb = function (c, a) { return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (a == null ? 1 : a) + ")"; };
+
+// Soft round sprites, one per color, so the glow is cheap to draw.
+function sprite(color) {
+  var s = document.createElement("canvas"); s.width = s.height = 64;
+  var g = s.getContext("2d"), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, color); grad.addColorStop(0.35, color.replace(/,[^,]*\)$/, ",0.35)")); grad.addColorStop(1, color.replace(/,[^,]*\)$/, ",0)"));
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64); return s;
+}
+function hexToRgba(h) { return "rgba(" + parseInt(h.slice(1, 3), 16) + "," + parseInt(h.slice(3, 5), 16) + "," + parseInt(h.slice(5, 7), 16) + ",1)"; }
+var SPR_Q = QUARK.map(function (c) { return sprite(hexToRgba(c)); }), SPR_A = ANTI.map(function (c) { return sprite(hexToRgba(c)); });
+var SPR_W = sprite("rgba(255,255,255,1)"), heatSpr = null, heatKey = "";
+
+var p, sim, gluons, chance, seed = 1, scale = 1, playing = true, dependent = true, holdFrames = 0, frameNo = 0;
+var births = [], clock = { us: T_MIN, mev: tempFromTime(T_MIN) };
+
+// Traits: each seed also picks how its plasma moves, so every artwork differs
+// in character, not only in where the particles start.
+var traits = {};
+function params() {
+  p = defaults(config);
+  p.mode = "independent"; p.threshold = 0.5; p.crossover = +$("width").value / (2 * TC); p.melt = 0.02;
+  var t = rng("traits-" + seed), pick = function (a, b) { return a + (b - a) * t.random(); };
+  // The pattern: what shape the plasma's motion takes, where it sits, at what angle and size.
+  var kind = PATTERNS[Math.floor(t.random() * PATTERNS.length)];
+  p.pat = {
+    kind: kind,
+    cx: pg.margin + pg.width * pick(0.25, 0.75) - pg.margin * 0.5, cy: pg.margin + pg.height * pick(0.25, 0.75) - pg.margin * 0.5,
+    rot: pick(0, Math.PI * 2), k: +pick(0.5, 2.5).toFixed(2), spin: t.random() < 0.5 ? -1 : 1, reach: Math.round(pick(110, 190))
+  };
+  p.flow = +pick(0.02, 0.14).toFixed(3);
+  traits = {
+    "Pattern": kind,
+    "Current": p.flow > 0.09 ? "strong" : p.flow > 0.05 ? "steady" : "faint",
+    "Scale": p.pat.k,
+    "Coherence": (p.coherence = +pick(0.35, 1).toFixed(2)),
+    "Turbulence": (p.noise = +pick(0.05, 0.9).toFixed(2)),
+    "Particles": (p.particles = Math.round(pick(350, 1100) / 10) * 10),
+    "Reach (mm)": (p.radius = Math.round(pick(9, 24))),
+    "Speed": (p.speed = +pick(0.8, 1.8).toFixed(2)),
+    "Trail": (p.trail = Math.round(pick(80, 260)))
+  };
+  p.waveScale = p.pat.k;
+}
+function heat() { return Math.min(1, clock.mev / (2 * TC)); }
+function start() {
+  params();
+  chance = Object.assign({}, rng(String(seed)), { noise: noise2D(String(seed)), seed: String(seed) });
+  p.temperature = heat();
+  sim = createSim(p, chance, pg); sim.keep = p.trail + p.boundTrail + 2;
+  gluons = createGluons(chance, pg);
+  births = sim.parts.map(function () { return -999; }); holdFrames = 0;
+}
+function setTime(us, fromUser) {
+  clock.us = Math.min(T_MAX, Math.max(T_MIN, us));
+  if (dependent) clock.mev = tempFromTime(clock.us);
+  if (fromUser !== "time") $("time").value = Math.log10(clock.us);
+  if (fromUser !== "temp") $("temp").value = Math.round(clock.mev);
+}
+function setTemp(mev) { clock.mev = mev; if (dependent) setTime(timeFromTemp(mev), "temp"); }
+
+var canvas = $("c"), ctx = canvas.getContext("2d");
+var glow = document.createElement("canvas"), gctx = glow.getContext("2d");
+function fit() {
+  var box = canvas.parentElement.getBoundingClientRect(), pad = 32, dpr = window.devicePixelRatio || 1;
+  var s = Math.min((box.width - pad) / pg.width, (box.height - pad) / pg.height);
+  canvas.style.width = pg.width * s + "px"; canvas.style.height = pg.height * s + "px";
+  canvas.width = Math.round(pg.width * s * dpr); canvas.height = Math.round(pg.height * s * dpr);
+  scale = s * dpr;
+}
+window.addEventListener("resize", fit);
+
+// ---- draw the whole picture onto any canvas, at any size ----
+// k = pixels per millimetre. The glow is drawn small and stretched up, which blurs it softly.
+function paint(c, k, glowCanvas) {
+  var g = glowCanvas.getContext("2d"), W = sim.W, H = sim.H, parts = sim.parts;
+  var mev = clock.mev, b = sim.boundness(heat()), hot = Math.min(1.4, mev / TC), hc = heatColor(mev);
+
+  // 1. Ground: a faint wash of the plasma's own color, darker as it cools.
+  c.globalCompositeOperation = "source-over"; c.globalAlpha = 1;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.fillStyle = rgb(hc.map(function (v) { return Math.round(v * 0.06 * Math.min(1, hot)); }));
+  c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+
+  // 2. The glow field. Each quark adds heat to a grid of 2 mm cells, spread in a soft
+  //    round falloff. Brightness is then compressed (1 - e^-x), so dense spots glow
+  //    white-hot without blowing out and thin spots still glow faintly. Where the
+  //    plasma is thin, the quarks' charge colors show; where dense they add to white.
+  var R = p.radius * (0.22 + 1.6 * (1 - b)) * Math.min(1.2, 0.6 + hot * 0.5);   // wide and soft when free, small points when bound
+  var warm = Math.min(1, Math.pow(mev / TC, 1.5));
+  var free = 1 - b;
+  field(parts, R, b, hc, warm, free, glowCanvas);
+  if (heatKey !== hc.join()) { heatKey = hc.join(); heatSpr = sprite(rgb(hc)); }
+  g.setTransform(1 / CELL, 0, 0, 1 / CELL, 0, 0); g.globalCompositeOperation = "lighter";
+  // strings of color field between bound partners, brightest at the crossover, thicker when stretched
+  var stringy = Math.max(0, 1 - Math.abs(b - 0.5) * 2) * 0.8 + 0.2;
+  g.lineCap = "round";
+  parts.forEach(function (q, k2) {
+    if (q.partner > k2) {
+      var o = parts[q.partner], dx = sim.wrap(o.x - q.x, W), dy = sim.wrap(o.y - q.y, H), stretch = Math.min(1, Math.hypot(dx, dy) / p.bondLimit);
+      g.strokeStyle = rgb(hc.map(function (v) { return Math.min(255, v + 60); }), Math.min(1, 0.8 * stringy * (0.5 + stretch))); g.lineWidth = 1.5 + 3 * stretch;
+      g.beginPath(); g.moveTo(q.x, q.y); g.lineTo(q.x + dx, q.y + dy); g.stroke();
+    }
+  });
+
+  // 3. Stretch the glow up to full size and add it.
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = "lighter"; c.globalAlpha = 1;
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+  c.globalAlpha = 1;
+  c.drawImage(glowCanvas, 0, 0, glowCanvas.width, glowCanvas.height, 0, 0, pg.width * k, pg.height * k);
+  c.globalAlpha = 1;
+
+  // 4. Crisp motion: each quark's recent path as one smooth curve that fades toward its tail.
+  //    The path is averaged over its neighbors and drawn in many thin bands with butt ends that
+  //    meet exactly, so no round caps overlap and no beads show where the bands join.
+  c.setTransform(k, 0, 0, k, 0, 0); c.lineCap = "butt"; c.lineJoin = "round";
+  var tail = Math.round(p.trail * (1 - b)) + p.boundTrail, minW = 0.6 / k, BANDS = 14, SR = 3;
+  parts.forEach(function (q) {
+    var n = q.hx.length, from = Math.max(0, n - tail), m = n - from; if (m < 4) return;
+    var col = (q.s > 0 ? QUARK : ANTI)[q.c], X = new Array(m), Y = new Array(m), brk = new Array(m);
+    for (var i = 0; i < m; i++) {
+      var h = from + i, sx = 0, sy = 0, sn = 0;
+      brk[i] = i === 0 || Math.abs(q.hx[h] - q.hx[h - 1]) > W / 2 || Math.abs(q.hy[h] - q.hy[h - 1]) > H / 2;
+      for (var d = -SR; d <= SR; d++) {
+        var hh = h + d; if (hh < from || hh >= n) continue;
+        if (Math.abs(q.hx[hh] - q.hx[h]) > W / 2 || Math.abs(q.hy[hh] - q.hy[h]) > H / 2) continue;
+        var wt = SR + 1 - Math.abs(d); sx += wt * q.hx[hh]; sy += wt * q.hy[hh]; sn += wt;   // triangle weights
+      }
+      X[i] = sx / sn; Y[i] = sy / sn;
+    }
+    c.strokeStyle = col; c.lineWidth = Math.max((q.spawned ? p.spawnPen : p.pen) * 1.2, minW);
+    for (var bd = 0; bd < BANDS; bd++) {
+      var a = Math.floor(bd * (m - 1) / BANDS), z = Math.floor((bd + 1) * (m - 1) / BANDS); if (bd === BANDS - 1) z = m - 1;
+      if (z - a < 1) continue;
+      c.globalAlpha = (0.14 + 0.5 * Math.pow((bd + 0.5) / BANDS, 1.1)) * (0.35 + 0.65 * free); c.beginPath();
+      var started = false;
+      for (var t = a; t <= z; t++) {
+        if (brk[t] && t > a) { started = false; }
+        if (!started) { c.moveTo(t === a && t > 0 && !brk[t] ? (X[t - 1] + X[t]) / 2 : X[t], t === a && t > 0 && !brk[t] ? (Y[t - 1] + Y[t]) / 2 : Y[t]); started = true; }
+        if (t === z) { c.lineTo(X[t], Y[t]); }
+        else if (!brk[t + 1]) { c.quadraticCurveTo(X[t], Y[t], (X[t] + X[t + 1]) / 2, (Y[t] + Y[t + 1]) / 2); }
+        else { c.lineTo(X[t], Y[t]); started = false; }
+      }
+      c.stroke();
+    }
+  });
+  // gluon streaks
+  c.strokeStyle = WHITE; c.lineWidth = Math.max(0.12, minW); c.globalAlpha = 0.3 * free;
+  c.beginPath();
+  gluons.list.forEach(function (o) { splitWrap(o.hx, o.hy, W, H, function (l) { l.forEach(function (pt, i) { i ? c.lineTo(pt[0], pt[1]) : c.moveTo(pt[0], pt[1]); }); }); });
+  c.stroke();
+
+  // 5. Hadrons: small color-neutral shapes, clearer as it cools.
+  c.globalCompositeOperation = "source-over"; c.strokeStyle = WHITE; c.globalAlpha = 0.25 + 0.6 * b;
+  var seen = {};
+  parts.forEach(function (q, k2) {
+    if (q.partner > k2) {
+      var o = parts[q.partner]; c.lineWidth = Math.max(p.pen * 1.6, minW);
+      c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x + sim.wrap(o.x - q.x, W), q.y + sim.wrap(o.y - q.y, H)); c.stroke();
+    }
+    if (q.tri && !seen[q.tri.join()]) {
+      seen[q.tri.join()] = true;
+      var a = parts[q.tri[0]], b1 = parts[q.tri[1]], c1 = parts[q.tri[2]];
+      c.lineWidth = Math.max(p.pen * (a.s > 0 ? 2.2 : 1.1), minW); c.beginPath(); c.moveTo(a.x, a.y);
+      c.lineTo(a.x + sim.wrap(b1.x - a.x, W), a.y + sim.wrap(b1.y - a.y, H)); c.lineTo(a.x + sim.wrap(c1.x - a.x, W), a.y + sim.wrap(c1.y - a.y, H)); c.closePath(); c.stroke();
+    }
+  });
+
+}
+var CELL = 2; // mm per glow cell
+function field(parts, R, b, hc, warm, free, cv) {
+  var GW = Math.ceil(pg.width / CELL), GH = Math.ceil(pg.height / CELL), N = GW * GH;
+  if (cv.width !== GW || cv.height !== GH) { cv.width = GW; cv.height = GH; }
+  var d = new Float32Array(N), cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N);
+  var kr = Math.max(1, Math.round(R / CELL)), ker = [], ksum = 0;
+  for (var oy = -kr; oy <= kr; oy++) for (var ox = -kr; ox <= kr; ox++) {
+    var w = Math.exp(-3 * (ox * ox + oy * oy) / (kr * kr)); if (w > 0.03) { ker.push(ox, oy, w); ksum += w; }
+  }
+  var CQ = QUARK.map(hex), CA = ANTI.map(hex);
+  parts.forEach(function (q) {
+    var wq = (q.partner >= 0 || q.tri) ? 0.55 : 1, col = (q.s > 0 ? CQ : CA)[q.c];
+    var cx = Math.floor(q.x / CELL), cy = Math.floor(q.y / CELL);
+    for (var i = 0; i < ker.length; i += 3) {
+      var x = cx + ker[i], y = cy + ker[i + 1]; if (x < 0 || y < 0 || x >= GW || y >= GH) continue;
+      var j = y * GW + x, w = ker[i + 2] * wq;
+      d[j] += w; cr[j] += w * col[0]; cg[j] += w * col[1]; cb[j] += w * col[2];
+    }
+  });
+  // gain is set against the hot plasma's average density, so it does not rescale as things clump
+  var mean = Math.max(parts.length * ksum / N, 1e-6), gain = 0.45 / mean;
+  // While hot, all of space is plasma (gluons and radiation fill it): a faint floor of heat everywhere.
+  var floor = free * 0.5 * mean;
+  var g = cv.getContext("2d"), img = g.createImageData(GW, GH), px = img.data;
+  var level = 0.2 + 0.8 * warm * warm;
+  for (var j = 0; j < N; j++) {
+    var I = 1 - Math.exp(-(d[j] + floor) * gain), o = j * 4;
+    if (I < 0.002) { px[o + 3] = 255; continue; }
+    var colorful = d[j] > 0 ? free * 0.75 * Math.pow(1 - I, 0.6) * d[j] / (d[j] + floor) : 0;
+    var r = hc[0] * (1 - colorful) + (d[j] > 0 ? cr[j] / d[j] : 0) * colorful;
+    var gg = hc[1] * (1 - colorful) + (d[j] > 0 ? cg[j] / d[j] : 0) * colorful;
+    var bb = hc[2] * (1 - colorful) + (d[j] > 0 ? cb[j] / d[j] : 0) * colorful;
+    var lift = I * I * 0.35 * free;                                     // the densest spots run white-hot
+    px[o] = Math.min(255, (r + (255 - r) * lift) * I * level);
+    px[o + 1] = Math.min(255, (gg + (255 - gg) * lift) * I * level);
+    px[o + 2] = Math.min(255, (bb + (255 - bb) * lift) * I * level);
+    px[o + 3] = 255;
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
+  g.putImageData(img, 0, 0);
+}
+function hex(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+
+function splitWrap(xs, ys, W, H, fn) {
+  var line = [];
+  for (var i = 0; i < xs.length; i++) {
+    if (line.length && (Math.abs(xs[i] - xs[i - 1]) > W / 2 || Math.abs(ys[i] - ys[i - 1]) > H / 2)) { fn(line); line = []; }
+    line.push([xs[i], ys[i]]);
+  }
+  fn(line);
+}
+function label() {
+  return (dependent ? "DEPENDENT" : "INDEPENDENT") + "  TEMP " + Math.round(clock.mev) + " MEV  TIME " + clock.us.toFixed(1) + " US  SEED " + seed + "  STEP " + sim.t;
+}
+
+// ---- readouts ----
+function readouts() {
+  var b = sim.boundness(heat()), free = 0, mes = 0, bar = 0, anti = 0;
+  sim.parts.forEach(function (q, k) {
+    if (q.partner > k) mes++;
+    else if (q.tri && q.tri[0] === k) { if (q.s > 0) bar++; else anti++; }
+    else if (q.partner < 0 && !q.tri) free++;
+  });
+  $("rTime").textContent = clock.us.toFixed(1) + " μs"; $("rTemp").textContent = Math.round(clock.mev) + " MeV";
+  $("rState").textContent = b < 0.05 ? "quark-gluon plasma" : b > 0.95 ? "hadron gas" : "crossover";
+  $("rScale").textContent = "×" + Math.sqrt(clock.us / T_MIN).toFixed(1);
+  $("rFree").textContent = free; $("rMes").textContent = mes; $("rBar").textContent = bar + " / " + anti; $("rGlu").textContent = gluons.list.length;
+  var lo = 50, hi = 600, pct = function (v) { return (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * 100; };
+  $("needle").style.left = pct(clock.mev) + "%";
+  var w = +$("width").value; $("band").style.left = pct(TC - w) + "%"; $("band").style.width = (pct(TC + w) - pct(TC - w)) + "%";
+  $("oTime").textContent = clock.us.toFixed(1) + " μs"; $("oTemp").textContent = Math.round(clock.mev) + " MeV";
+  $("oWidth").textContent = "±" + w + " MeV";
+  var real = tempFromTime(clock.us), off = Math.abs(clock.mev - real) / real > 0.05;
+  $("warn").style.display = !dependent && off ? "block" : "none";
+  if (off) $("warn").textContent = "At " + clock.us.toFixed(1) + " μs the real universe was about " + Math.round(real) + " MeV. This combination never happened.";
+}
+
+// ---- generating one artwork ----
+// The run starts at 1 microsecond and steps forward to the chosen time. In
+// dependent mode each step's temperature comes from the cooling law; in
+// independent mode the whole run is held at the chosen temperature.
+var STEPS_PER_DECADE = 280, job = 0;
+function generate() {
+  var mine = ++job, targetUs = clock.us, targetMev = clock.mev, dep = dependent;
+  var span = Math.log10(targetUs / T_MIN), N = Math.round(40 + STEPS_PER_DECADE * span);
+  start(); frameNo = 0;
+  $("rTraits").innerHTML = Object.keys(traits).map(function (k) { return "<div><span>" + k + "</span><b>" + traits[k] + "</b></div>"; }).join("");
+  $("rSeed").textContent = "#" + seed;
+  var i = 0;
+  (function chunk() {
+    if (mine !== job) return;                                // a newer click took over
+    var stop = Math.min(N, i + 12);
+    for (; i < stop; i++) {
+      var us = T_MIN * Math.pow(10, span * i / N), mev = dep ? tempFromTime(us) : targetMev;
+      clock.us = us; clock.mev = mev; p.temperature = heat();
+      var before = sim.parts.length;
+      sim.step();
+      for (var k = before; k < sim.parts.length; k++) births[k] = frameNo;
+      gluons.step(heat(), sim.boundness(heat()), 700, p.speed * 2.4);
+      frameNo++;
+    }
+    clock.us = targetUs; clock.mev = targetMev; p.temperature = heat();
+    paint(ctx, scale, glow); readouts();
+    $("progress").textContent = i < N ? "Drawing " + Math.round(100 * i / N) + "%" : N + " steps from 1 μs";
+    $("progress").style.opacity = i < N ? 1 : 0.6;
+    if (i < N) setTimeout(chunk, 0);
+  })();
+}
+
+// ---- controls ----
+function setMode(dep) {
+  dependent = dep; $("dep").setAttribute("aria-pressed", dep); $("ind").setAttribute("aria-pressed", !dep);
+  $("modeHint").textContent = dep
+    ? "Time sets the temperature, the way it did after the Big Bang. Move either slider and the other one follows."
+    : "Time and temperature move separately, and the whole run stays at the temperature you pick. Use it to ask what the plasma would do.";
+  // Dependent: only temperatures the 1-100 microsecond clock passes through. Independent: the full range.
+  $("temp").min = dep ? Math.ceil(tempFromTime(T_MAX)) : 50;
+  $("temp").max = dep ? 600 : 600;
+  $("tempRange").textContent = dep ? " (" + $("temp").min + " to 600 MeV at these times)" : " (50 to 600 MeV)";
+  if (dep) setTime(clock.us);
+}
+// The picture follows the sliders while you drag: each move restarts the drawing
+// of the same seed (a short pause first, so it doesn't restart on every pixel).
+var soon = null;
+function regenerateSoon() { clearTimeout(soon); soon = setTimeout(generate, 120); }
+$("dep").onclick = function () { setMode(true); generate(); };
+$("ind").onclick = function () { setMode(false); generate(); };
+$("time").oninput = function () { setTime(Math.pow(10, +this.value), "time"); readoutsLite(); regenerateSoon(); };
+$("temp").oninput = function () { setTemp(+this.value); readoutsLite(); regenerateSoon(); };
+$("time").onchange = $("temp").onchange = $("width").onchange = function () { clearTimeout(soon); generate(); };
+$("width").oninput = function () { $("oWidth").textContent = "±" + this.value + " MeV"; };
+$("generate").onclick = function () { seed = 1 + Math.floor(Math.random() * 99999); $("seed").value = seed; generate(); }; // picks a seed, not a rule
+$("seed").onchange = function () { seed = Math.max(1, +this.value || 1); generate(); };
+document.addEventListener("keydown", function (e) { if ((e.key === " " || e.key === "g") && e.target.tagName !== "INPUT") { e.preventDefault(); $("generate").click(); } });
+function readoutsLite() {
+  $("oTime").textContent = clock.us.toFixed(1) + " μs"; $("oTemp").textContent = Math.round(clock.mev) + " MeV";
+  var real = tempFromTime(clock.us), off = Math.abs(clock.mev - real) / real > 0.05;
+  $("warn").style.display = !dependent && off ? "block" : "none";
+  if (off) $("warn").textContent = "At " + clock.us.toFixed(1) + " μs the real universe was about " + Math.round(real) + " MeV. This combination never happened.";
+}
+
+function download(blob, name) {
+  var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+var stamp = function () { return "000_seed-" + seed + "_time-" + clock.us.toFixed(1) + "us_temp-" + Math.round(clock.mev) + "MeV"; };
+
+// PNG capture: redraws this exact moment at the chosen size (not a screenshot), so it stays sharp.
+$("savePng").onclick = function () {
+  var size = $("pngSize").value, btn = this;
+  var k = size === "screen" ? scale : size === "print" ? 300 / 25.4 : 2000 / pg.height;
+  var out = document.createElement("canvas"); out.width = Math.round(pg.width * k); out.height = Math.round(pg.height * k);
+  btn.textContent = "Capturing…";
+  setTimeout(function () {
+    paint(out.getContext("2d"), k, document.createElement("canvas"));
+    out.toBlob(function (blob) { download(blob, stamp() + "_" + out.width + "x" + out.height + ".png"); btn.textContent = "Capture PNG"; }, "image/png");
+  }, 20);
+};
+// SVG: the line work only (paths and hadrons), for a plotter. The glow can't be plotted.
+$("saveSvg").onclick = function () {
+  var pen = createPen(pg.width, pg.height), W = sim.W, H = sim.H, b = sim.boundness(heat()), tail = Math.round(p.trail * (1 - b)) + p.boundTrail;
+  sim.parts.forEach(function (q) {
+    pen.layer(q.s > 0 ? "quarks" : "antiquarks").stroke((q.s > 0 ? QUARK : ANTI)[q.c]).weight(q.spawned ? p.spawnPen : p.pen);
+    var from = Math.max(0, q.hx.length - tail);
+    splitWrap(q.hx.slice(from), q.hy.slice(from), W, H, function (l) { pen.polyline(l); });
+  });
+  var seen = {};
+  sim.parts.forEach(function (q, k) {
+    if (q.partner > k) { var o = sim.parts[q.partner]; pen.layer("mesons").stroke(WHITE).weight(p.pen * 2); pen.line(q.x, q.y, q.x + sim.wrap(o.x - q.x, W), q.y + sim.wrap(o.y - q.y, H)); }
+    if (q.tri && !seen[q.tri.join()]) {
+      seen[q.tri.join()] = true; var a = sim.parts[q.tri[0]], b1 = sim.parts[q.tri[1]], c1 = sim.parts[q.tri[2]];
+      pen.layer(a.s > 0 ? "baryons" : "antibaryons").stroke(WHITE).weight(p.pen * 2);
+      pen.polyline([[a.x, a.y], [a.x + sim.wrap(b1.x - a.x, W), a.y + sim.wrap(b1.y - a.y, H)], [a.x + sim.wrap(c1.x - a.x, W), a.y + sim.wrap(c1.y - a.y, H)]], true);
+    }
+  });
+  download(new Blob([pen.toSVG({ background: "#08080b", title: "Quark-Gluon Plasma · " + label() })], { type: "image/svg+xml" }), stamp() + ".svg");
+};
+
+window.addEventListener("resize", function () { if (sim) paint(ctx, scale, glow); });
+fit(); setMode(true); setTime(12); generate();
+
+</script>
+</body>
+</html>
